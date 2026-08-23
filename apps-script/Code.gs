@@ -4,7 +4,7 @@
  */
 
 const SHEETS = {
-  leads: ["id", "clientId", "businessConnectionId", "name", "username", "phone", "company", "request", "shortRequest", "status", "source", "createdAt", "updatedAt", "revenue", "unread", "assignee", "city", "avatar", "color", "lastSeen", "time"],
+  leads: ["id", "clientId", "businessConnectionId", "telegramChatId", "name", "username", "phone", "company", "request", "shortRequest", "status", "source", "createdAt", "updatedAt", "revenue", "unread", "assignee", "city", "avatar", "color", "lastSeen", "time"],
   messages: ["id", "clientId", "leadId", "direction", "text", "createdAt", "time"],
   settings: ["clientId", "companyName", "manager", "botName", "connectionId", "isActive", "updatedAt"],
   activity: ["id", "clientId", "type", "text", "createdAt"]
@@ -30,6 +30,7 @@ function doPost(e) {
     if (body.action === "createLead") data = createLead_(clientId, body.lead || {});
     else if (body.action === "updateLead") data = updateLead_(clientId, required_(body.id, "id"), body.changes || {});
     else if (body.action === "addMessage") data = addMessage_(clientId, required_(body.leadId, "leadId"), required_(body.text, "text"));
+    else if (body.action === "ingestTelegram") data = ingestTelegram_(clientId, body.event || {});
     else throw new Error("Unknown action");
 
     return json_({ ok: true, data: data });
@@ -130,6 +131,30 @@ function addMessage_(clientId, leadId, text) {
   return message;
 }
 
+// Принимает нормализованное событие от n8n. Токен бота и Telegram-логика остаются в n8n.
+function ingestTelegram_(clientId, event) {
+  const chatId = required_(event.chatId, "event.chatId");
+  const text = required_(event.text, "event.text");
+  const existing = readRows_("leads").find(function (lead) {
+    return String(lead.clientId) === clientId && String(lead.telegramChatId) === String(chatId);
+  });
+  const now = new Date();
+  const lead = existing ? normalizeLead_(existing) : createLead_(clientId, {
+    telegramChatId: String(chatId), businessConnectionId: event.businessConnectionId || "telegram-bot-demo",
+    name: event.name || "Telegram-клиент", username: event.username || "telegram", phone: event.phone || "—",
+    request: text, shortRequest: text.slice(0, 90), status: "new", source: "Telegram Bot",
+    unread: 0, revenue: 0, assignee: "AI-менеджер", city: "—", lastSeen: "только что"
+  });
+  const incoming = {
+    id: Utilities.getUuid(), clientId: clientId, leadId: lead.id, direction: "incoming", text: text,
+    createdAt: now.toISOString(), time: Utilities.formatDate(now, Session.getScriptTimeZone(), "HH:mm")
+  };
+  appendObject_("messages", incoming);
+  updateLead_(clientId, lead.id, { unread: Number(lead.unread || 0) + 1, time: incoming.time, request: text, shortRequest: text.slice(0, 90), lastSeen: "только что" });
+  logActivity_(clientId, "telegram_message", "Новое сообщение от " + lead.name);
+  return { leadId: lead.id, message: incoming };
+}
+
 function buildAnalytics_(leads) {
   const days = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
   const base = Math.max(2, Math.ceil(leads.length / 7));
@@ -146,7 +171,7 @@ function buildAnalytics_(leads) {
 
 function normalizeLead_(lead) {
   return {
-    id: String(lead.id || ""), name: lead.name || "Без имени", username: lead.username || "telegram",
+    id: String(lead.id || ""), telegramChatId: String(lead.telegramChatId || ""), name: lead.name || "Без имени", username: lead.username || "telegram",
     phone: lead.phone || "—", company: lead.company || "", request: lead.request || "Без описания",
     shortRequest: lead.shortRequest || lead.request || "Без описания", status: lead.status || "new",
     time: lead.time || "—", unread: Number(lead.unread || 0), revenue: Number(lead.revenue || 0),
@@ -187,6 +212,12 @@ function getSheet_(name) {
     sheet = ss.insertSheet(name);
     sheet.getRange(1, 1, 1, SHEETS[name].length).setValues([SHEETS[name]]).setFontWeight("bold").setBackground("#0d1822").setFontColor("#ffffff");
     sheet.setFrozenRows(1);
+  } else {
+    const existingHeaders = sheet.getRange(1, 1, 1, Math.max(1, sheet.getLastColumn())).getValues()[0];
+    const missingHeaders = SHEETS[name].filter(function (header) { return existingHeaders.indexOf(header) === -1; });
+    if (missingHeaders.length) {
+      sheet.getRange(1, existingHeaders.length + 1, 1, missingHeaders.length).setValues([missingHeaders]).setFontWeight("bold").setBackground("#0d1822").setFontColor("#ffffff");
+    }
   }
   return sheet;
 }
@@ -205,8 +236,9 @@ function objectFromRow_(headers, row) {
 }
 
 function appendObject_(name, object) {
-  const headers = SHEETS[name];
-  getSheet_(name).appendRow(headers.map(function (header) { return object[header] === undefined ? "" : object[header]; }));
+  const sheet = getSheet_(name);
+  const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+  sheet.appendRow(headers.map(function (header) { return object[header] === undefined ? "" : object[header]; }));
 }
 
 function logActivity_(clientId, type, text) {
@@ -229,4 +261,3 @@ function required_(value, name) {
 function json_(data) {
   return ContentService.createTextOutput(JSON.stringify(data)).setMimeType(ContentService.MimeType.JSON);
 }
-
