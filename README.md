@@ -38,11 +38,28 @@ python -m http.server 4173
 window.PANEL_CONFIG = {
   apiUrl: "https://script.google.com/macros/s/DEPLOYMENT_ID/exec",
   clientId: "demo-autoglass",
+  n8nWebhookUrl: "https://YOUR-N8N-DOMAIN/webhook/kontur-send-message",
   demoMode: false
 };
 ```
 
 Листы `leads`, `messages`, `settings` и `activity` создаются автоматически. Поле `clientId` разделяет данные разных заказчиков, а `businessConnectionId` связывает заявку с Telegram Business.
+
+## Связка с Telegram-ботом через n8n
+
+После `Telegram Trigger` добавьте `Edit Fields` и `HTTP Request` к Apps Script. Тело запроса:
+
+```json
+{
+  "action": "ingestTelegram",
+  "clientId": "demo-autoglass",
+  "event": { "chatId": "={{ $json.message.chat.id }}", "name": "={{ $json.message.chat.first_name || $json.message.chat.username }}", "username": "={{ $json.message.chat.username || 'telegram' }}", "text": "={{ $json.message.text }}" }
+}
+```
+
+Создайте второй workflow: `Webhook` (POST, путь `kontur-send-message`) → `Telegram: Send Message`. В Chat ID поставьте `={{ $json.body.chatId }}`, в Text — `={{ $json.body.text }}`. Production URL webhook укажите в `n8nWebhookUrl` в `config.js`.
+
+Токен бота остаётся только в учётных данных n8n; в GitHub Pages он не попадает.
 
 ## GitHub Pages
 
@@ -67,4 +84,3 @@ GitHub Pages — публичный статический хостинг. Не 
 - `src/mock-data.js` — демонстрационный набор данных;
 - `apps-script/Code.gs` — backend для Google Sheets;
 - `STYLESEED.md` и `.styleseed/rulesets/night-operator/` — локальная дизайн-грамматика.
-
