@@ -368,11 +368,12 @@ document.addEventListener("submit", async (event) => {
     const textarea = event.target.elements.message;
     const text = textarea.value.trim();
     if (!text) return;
-    await DashboardAPI.addMessage(state.selectedLeadId, text);
+    const lead = state.data.leads.find((item) => item.id === state.selectedLeadId);
+    const result = await DashboardAPI.sendTelegramMessage(lead, text);
     state.data.messages[state.selectedLeadId] ||= [];
     state.data.messages[state.selectedLeadId].push({ direction: "outgoing", text, time: new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) });
     render();
-    toast("Сообщение отправлено");
+    toast(result.delivered ? "Сообщение отправлено в Telegram" : "Сообщение сохранено — подключите n8n для отправки");
   }
   if (event.target.id === "settingsForm") toast("Настройки сохранены");
 });
@@ -399,4 +400,3 @@ DashboardAPI.load().then((data) => {
   console.error(error);
   root.innerHTML = `<section class="view error-state"><div class="state-inner"><span class="state-icon">${icon("refresh")}</span><h3>Не удалось загрузить данные</h3><p>Проверьте адрес Google Apps Script и повторите попытку.</p><button class="primary-button" onclick="location.reload()">Повторить</button></div></section>`;
 });
-

@@ -57,6 +57,18 @@ export const DashboardAPI = {
   async addMessage(leadId, text) {
     if (config.demoMode || !config.apiUrl) return { ok: true, data: { leadId, text }, demo: true };
     return request("addMessage", { leadId, text }, "POST");
+  },
+
+  async sendTelegramMessage(lead, text) {
+    const message = await this.addMessage(lead.id, text);
+    if (!config.n8nWebhookUrl) return { ...message, delivered: false, reason: "n8n_not_configured" };
+
+    const response = await fetch(config.n8nWebhookUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ clientId: config.clientId, leadId: lead.id, chatId: lead.telegramChatId || "", text })
+    });
+    if (!response.ok) throw new Error(`n8n ${response.status}`);
+    return { ...message, delivered: true };
   }
 };
-
